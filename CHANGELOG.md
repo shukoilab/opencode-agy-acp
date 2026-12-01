@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gatekeepers, publishes, and pushes the tag; `--dry-run` exercises the whole path without
   changing anything.
 - `prepublishOnly` runs `npm test && npm run typecheck`, so every publish path is gated.
-- `.github/workflows/publish.yml` publishes on a `v*` tag with provenance, refuses a tag that
-  disagrees with `package.json`, and supports a non-publishing `workflow_dispatch` rehearsal.
+- `.github/workflows/publish.yml` publishes on every push to `main`: it gates, then publishes the
+  committed version if npm does not have it yet, otherwise bumps `patch` (or the `bump` input),
+  publishes with provenance, and pushes the `v<version>` tag. A manual run accepts
+  `patch`/`minor`/`major`/`none`.
 - README documents a ready-to-paste `/agy` slash command with the reasoning behind each
   requirement, and `test/readme-command.test.ts` keeps that copy honest (single call, no `agent`,
   context must be pasted into `$ARGUMENTS`).

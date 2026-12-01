@@ -52,7 +52,16 @@ npm run typecheck
 
 ## Releasing
 
-Releases go through one command; do not edit `version` by hand:
+Publishing is automatic. A push to `main` runs `.github/workflows/publish.yml`, which runs the
+gatekeeper commands, then:
+
+- publishes the committed `version` as-is if that version is not on npm yet;
+- otherwise bumps `patch` (or the `bump` input when run manually), publishes, commits the bump,
+  and pushes the `v<version>` tag.
+
+A manual run from the Actions tab accepts `bump` = `patch` / `minor` / `major` / `none`.
+
+For a local release, one command does the same and pushes the tag:
 
 ```sh
 npm run release -- patch     # patch | minor | major
@@ -60,8 +69,9 @@ npm run release -- patch --dry-run
 ```
 
 It refuses a dirty tree or `"private": true`, runs both gatekeeper commands, bumps the version,
-tags it in a git repo, publishes, and pushes the tag. `prepublishOnly` re-runs the gates, so any
-publish path is gated. CI publishes on a `v*` tag through `.github/workflows/publish.yml`.
+tags it, publishes, and pushes. `prepublishOnly` re-runs the gates, so any publish path is gated.
+
+Do not edit `version` by hand: it is derived from what is already on the registry.
 
 ## Testing Conventions
 

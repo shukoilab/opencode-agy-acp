@@ -5,7 +5,7 @@
   "author": "ShukoiLab <shukoilab@proton.me>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/shukoilab/opencode-agy-acp"
+    "url": "git+https://github.com/shukoilab/opencode-agy-acp.git"
   },
   "type": "module",
   "main": "./src/index.ts",
@@ -43,5 +43,9 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
-  ]
+  ],
+  "homepage": "https://github.com/shukoilab/opencode-agy-acp#readme",
+  "bugs": {
+    "url": "https://github.com/shukoilab/opencode-agy-acp/issues"
+  }
 }

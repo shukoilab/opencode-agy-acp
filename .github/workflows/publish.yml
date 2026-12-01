@@ -3,7 +3,6 @@ name: Publish
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       bump:
@@ -17,16 +16,15 @@ permissions:
   id-token: write # npm provenance
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish
   cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    # A version bump committed by this workflow must not trigger another bump,
-    # otherwise every run publishes and every publish triggers the next run.
-    if: >-
-      !startsWith(github.event.head_commit.message, 'chore(release):')
+    # Pushes made with GITHUB_TOKEN do not trigger workflows, so this only guards
+    # a manual re-run of a release commit.
+    if: github.actor != 'github-actions[bot]'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,61 +42,39 @@ jobs:
           npm test
           npm run typecheck
 
-      # A pushed tag pins the version: publish exactly what was tagged.
-      - name: Check tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
-            echo "tag $TAG_VERSION does not match package.json $PKG_VERSION" >&2
-            exit 1
-          fi
-
-      # On a branch push the version is derived: bump only when the current
-      # version is already on the registry, so a version that was committed but
-      # never published still ships as itself.
+      # The committed version publishes as itself when it is still absent from
+      # the registry. Only once it is already published does a bump apply, so a
+      # commit that never reached npm is not silently skipped.
       - name: Choose version
         id: version
+        env:
+          BUMP_INPUT: ${{ inputs.bump }}
         run: |
-          CURRENT="$(node -p "require('./package.json').version")"
-          # Unauthenticated lookup: `npm view` on a first publish returns E404,
-          # which is exactly the "not published yet" signal we want.
-          if npm view "opencode-agy-acp@${CURRENT}" version >/dev/null 2>&1; then
-            PUBLISHED=true
-          else
-            PUBLISHED=false
-          fi
+          current() { node -p "require('./package.json').version"; }
+          published() { npm view "opencode-agy-acp@$1" version >/dev/null 2>&1; }
 
-          if [ "$PUBLISHED" = "false" ]; then
-            echo "publishing committed version ${CURRENT}"
-            echo "version=${CURRENT}" >> "$GITHUB_OUTPUT"
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Already published: nothing to do unless this is a branch/workflow run
-          # that must produce the next version.
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "tag ${CURRENT} is already published; nothing to do"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+          CURRENT="$(current)"
+          if ! published "$CURRENT"; then
+            echo "publishing committed version $CURRENT"
+            echo "version=$CURRENT" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           BUMP="${BUMP_INPUT:-patch}"
           if [ "$BUMP" = "none" ]; then
-            echo "version ${CURRENT} is already published and bump=none; nothing to do"
+            echo "::notice::$CURRENT is already published and bump=none; nothing to do"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           npm version "$BUMP" --no-git-tag-version >/dev/null
-          NEXT="$(node -p "require('./package.json').version")"
-          echo "bumped ${CURRENT} -> ${NEXT}"
-          echo "version=${NEXT}" >> "$GITHUB_OUTPUT"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-        env:
-          BUMP_INPUT: ${{ inputs.bump }}
+          NEXT="$(current)"
+          if published "$NEXT"; then
+            echo "::error::$NEXT was published by a concurrent run; re-run to bump again"
+            exit 1
+          fi
+          echo "bumped $CURRENT -> $NEXT"
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
 
       - name: Publish
         if: steps.version.outputs.skip != 'true'
@@ -106,10 +82,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # Record what was published: commit the bump (branch runs only) and move a
-      # tag onto the published commit. Commits made with GITHUB_TOKEN do not
-      # re-trigger workflows, so this cannot loop.
-      - name: Tag the published version
+      # Record what shipped: commit the bump and tag the published commit. The
+      # tag is what makes a version findable later; the commit keeps package.json
+      # in step with the registry.
+      - name: Commit and tag the published version
         if: steps.version.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -117,15 +93,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(release): v${VERSION}"
-          fi
-          if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
-            echo "tag v${VERSION} already exists locally"
+          if git diff --cached --quiet; then
+            echo "package.json already at $VERSION"
           else
-            git tag "v${VERSION}"
+            git commit -m "chore(release): v$VERSION"
+            git push origin "HEAD:${GITHUB_REF_NAME:-main}"
           fi
-          if [[ "$GITHUB_REF" == refs/heads/* ]]; then
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-          git push origin "v${VERSION}"
+          git tag "v$VERSION" 2>/dev/null || echo "tag v$VERSION already exists"
+          git push origin "v$VERSION"
