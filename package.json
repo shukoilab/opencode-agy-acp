@@ -1,0 +1,47 @@
+{
+  "name": "opencode-agy-acp",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "ShukoiLab <shukoilab@proton.me>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shukoilab/opencode-agy-acp"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.ts",
+    "./tools/acp-validate": "./tools/acp-validate.ts"
+  },
+  "scripts": {
+    "test": "node --test test/acp-validate.test.ts test/agent-prompt.test.ts test/initialize-payload.test.ts test/thought-progress.test.ts test/tui-toast.test.ts test/config-warning.test.ts test/model-variant.test.ts test/tool-schema.test.ts test/release-config.test.ts test/readme-command.test.ts",
+    "typecheck": "npx -y -p typescript@5.6 tsc --noEmit --skipLibCheck --allowImportingTsExtensions --moduleResolution bundler --module esnext --target ES2022 --strict src/index.ts src/tui.ts tools/acp-validate.ts tools/acp-trace.ts src/types.ts test/*.ts",
+    "release": "node scripts/release.mjs",
+    "prepublishOnly": "npm test && npm run typecheck"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "^2.0.0"
+  },
+  "description": "OpenCode v2 plugin that exposes the Google Antigravity runtime (agy acp) as a tool, forwarding agent definitions, per-agent MCP servers and live progress.",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "acp",
+    "agent-client-protocol",
+    "agy",
+    "antigravity",
+    "gemini",
+    "ai-agent"
+  ],
+  "engines": {
+    "node": "^22.18.0 || >=23.6.0"
+  },
+  "files": [
+    "src",
+    "tools",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ]
+}

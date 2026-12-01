@@ -1,0 +1,131 @@
+name: Publish
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump to apply before publishing"
+        type: choice
+        options: [patch, minor, major, none]
+        default: patch
+
+permissions:
+  contents: write # commit the version bump and push the tag
+  id-token: write # npm provenance
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # A version bump committed by this workflow must not trigger another bump,
+    # otherwise every run publishes and every publish triggers the next run.
+    if: >-
+      !startsWith(github.event.head_commit.message, 'chore(release):')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - run: npm install
+
+      - name: Gatekeepers
+        run: |
+          npm test
+          npm run typecheck
+
+      # A pushed tag pins the version: publish exactly what was tagged.
+      - name: Check tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "tag $TAG_VERSION does not match package.json $PKG_VERSION" >&2
+            exit 1
+          fi
+
+      # On a branch push the version is derived: bump only when the current
+      # version is already on the registry, so a version that was committed but
+      # never published still ships as itself.
+      - name: Choose version
+        id: version
+        run: |
+          CURRENT="$(node -p "require('./package.json').version")"
+          # Unauthenticated lookup: `npm view` on a first publish returns E404,
+          # which is exactly the "not published yet" signal we want.
+          if npm view "opencode-agy-acp@${CURRENT}" version >/dev/null 2>&1; then
+            PUBLISHED=true
+          else
+            PUBLISHED=false
+          fi
+
+          if [ "$PUBLISHED" = "false" ]; then
+            echo "publishing committed version ${CURRENT}"
+            echo "version=${CURRENT}" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Already published: nothing to do unless this is a branch/workflow run
+          # that must produce the next version.
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag ${CURRENT} is already published; nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BUMP="${BUMP_INPUT:-patch}"
+          if [ "$BUMP" = "none" ]; then
+            echo "version ${CURRENT} is already published and bump=none; nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          npm version "$BUMP" --no-git-tag-version >/dev/null
+          NEXT="$(node -p "require('./package.json').version")"
+          echo "bumped ${CURRENT} -> ${NEXT}"
+          echo "version=${NEXT}" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+        env:
+          BUMP_INPUT: ${{ inputs.bump }}
+
+      - name: Publish
+        if: steps.version.outputs.skip != 'true'
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # Record what was published: commit the bump (branch runs only) and move a
+      # tag onto the published commit. Commits made with GITHUB_TOKEN do not
+      # re-trigger workflows, so this cannot loop.
+      - name: Tag the published version
+        if: steps.version.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): v${VERSION}"
+          fi
+          if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
+            echo "tag v${VERSION} already exists locally"
+          else
+            git tag "v${VERSION}"
+          fi
+          if [[ "$GITHUB_REF" == refs/heads/* ]]; then
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+          git push origin "v${VERSION}"

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Internal agent handoff & scratch artifacts
+.agent/
+
+# Test coverage
+coverage/
+*.lcov
+.nyc_output/
+
+# Packed tarballs from npm pack / release dry runs
+*.tgz
+
+# Logs and ACP wire trace artifacts (e.g. AGY_ACP_LOG)
+*.log
+npm-debug.log*
+*.jsonl
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
